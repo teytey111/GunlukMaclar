@@ -1,6 +1,5 @@
-
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="Theme.GunlukMaclar" parent="Theme.Material3.DayNight.NoActionBar">
+<resources>
+    <style name="Theme.GunlukMaclar" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:statusBarColor">@android:color/white</item>
