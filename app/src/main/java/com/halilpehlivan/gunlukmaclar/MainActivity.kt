@@ -43,31 +43,50 @@ class MainActivity : AppCompatActivity() {
 
     private fun isTargetCompetition(match: JSONObject): Boolean {
 
-        val competition = match.optString("competition", "")
-            .lowercase(Locale.ROOT)
+    val name = match.optString("competition", "")
+        .lowercase(Locale("tr", "TR"))
 
-        val country = match.optString("country_slug", "")
-            .lowercase(Locale.ROOT)
+    val country = match.optString("country_slug", "")
+        .lowercase(Locale.US)
 
-        val countryName = match.optString("country", "")
-            .lowercase(Locale.ROOT)
+    val home = match.optString("home", "")
+        .lowercase(Locale.US)
 
-        val home = match.optString("home", "")
-            .lowercase(Locale.ROOT)
+    val away = match.optString("away", "")
+        .lowercase(Locale.US)
 
-        val away = match.optString("away", "")
-            .lowercase(Locale.ROOT)
+    // Kadın takımlarını ele
+    val womenPattern = Regex("""\b(women|woman|ladies)\b|\(w\)""")
 
-        val slug = match.optString("competition_slug", "")
-            .lowercase(Locale.ROOT)
+    if (womenPattern.containsMatchIn(name) ||
+        womenPattern.containsMatchIn(home) ||
+        womenPattern.containsMatchIn(away)) {
+        return false
+    }
 
-        val allText = "$competition $country $countryName $home $away $slug"
+    // UEFA organizasyonları
+    if (name.contains("champions league") ||
+        name.contains("europa league") ||
+        name.contains("conference league")) {
+        return true
+    }
 
-        // Kadın maçlarını ele
-        val womenWords = listOf(
-            "women", "woman", "women's",
-            "kadın", "kadin", "(w)", "-w"
-        )
+    // İngiltere Premier Lig
+    if (country == "england" && name == "premier league") {
+        return true
+    }
+
+    // Türkiye ligleri
+    if (country == "turkey" || country == "turkiye") {
+        return name.contains("süper lig") ||
+            name.contains("super lig") ||
+            name.contains("1. lig") ||
+            name.contains("2. lig") ||
+            name.contains("3. lig")
+    }
+
+    return false
+    }
 
         if (womenWords.any { allText.contains(it) }) {
             return false
