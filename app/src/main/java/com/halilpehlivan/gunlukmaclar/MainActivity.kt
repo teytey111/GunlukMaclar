@@ -88,60 +88,6 @@ class MainActivity : AppCompatActivity() {
     return false
     }
 
-        if (womenWords.any { allText.contains(it) }) {
-            return false
-        }
-
-        // W ibaresini tek başına da kontrol et
-        val hasW = Regex("""(^|[\s_-])w($|[\s_-])""")
-            .containsMatchIn(allText)
-
-        if (hasW) return false
-
-        // Genç takım ve altyapı maçlarını ele
-        val youthPattern = Regex(
-            """\bu\s?(\d{2})\b|\byouth\b|\bjunior\b|\breserve\b|\bb team\b"""
-        )
-
-        if (youthPattern.containsMatchIn(allText)) {
-            return false
-        }
-
-        // UEFA turnuvaları
-        if (
-            competition.contains("champions league") ||
-            competition.contains("europa league") ||
-            competition.contains("conference league")
-        ) {
-            return true
-        }
-
-        // İngiltere Premier Lig
-        if (
-            country == "england" &&
-            competition == "premier league"
-        ) {
-            return true
-        }
-
-        // Türkiye ligleri
-        val isTurkey =
-            country == "turkey" ||
-            country == "turkiye" ||
-            countryName == "turkey" ||
-            countryName == "türkiye"
-
-        if (isTurkey) {
-            return competition.contains("süper lig") ||
-                competition.contains("super lig") ||
-                competition.contains("1. lig") ||
-                competition.contains("2. lig") ||
-                competition.contains("3. lig")
-        }
-
-        return false
-    }
-
     private fun loadMatches() {
 
         val date = SimpleDateFormat(
