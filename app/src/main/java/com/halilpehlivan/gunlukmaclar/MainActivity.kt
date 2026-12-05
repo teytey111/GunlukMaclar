@@ -2,17 +2,9 @@ package com.halilpehlivan.gunlukmaclar
 
 import android.os.Bundle
 import android.view.View
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
+import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -51,15 +43,15 @@ class MainActivity : AppCompatActivity() {
         progress = findViewById(R.id.progress)
         refreshButton = findViewById(R.id.refreshButton)
 
-        refreshButton.setOnClickListener {
-            loadMatches()
-        }
+        refreshButton.setOnClickListener { loadMatches() }
 
         loadMatches()
     }
 
     private fun loadMatches() {
-        val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val date = SimpleDateFormat(
+            "yyyy-MM-dd", Locale.US
+        ).format(Date())
 
         statusText.text = "Maçlar getiriliyor..."
         progress.visibility = View.VISIBLE
@@ -69,11 +61,11 @@ class MainActivity : AppCompatActivity() {
             try {
                 val result = withContext(Dispatchers.IO) {
                     val url =
-                        "https://www.sofascore.com/api/v1/sport/football/scheduled-events/$date"
+                        "https://sportscore.com/api/v1/fixtures/?sport=football&date=$date"
 
                     val request = Request.Builder()
                         .url(url)
-                        .header("User-Agent", "Mozilla/5.0")
+                        .header("User-Agent", "Kazanacagiz-Android")
                         .build()
 
                     client.newCall(request).execute().use { response ->
@@ -85,7 +77,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 render(result)
-                statusText.text = "Güncellendi • $date"
+                statusText.text = "Veriler güncellendi • $date"
 
             } catch (e: Exception) {
                 statusText.text = "Veri alınamadı: ${e.message}"
@@ -99,74 +91,72 @@ class MainActivity : AppCompatActivity() {
     private fun render(json: String) {
         container.removeAllViews()
 
-        val events = JSONObject(json).optJSONArray("events")
-        if (events == null) {
-            statusText.text = "Maç verisi bulunamadı."
+        val matches = JSONObject(json).optJSONArray("matches")
+
+        if (matches == null) {
+            statusText.text = "Maç listesi bulunamadı."
             return
         }
 
         var count = 0
 
-        for (i in 0 until events.length()) {
-            val event = events.getJSONObject(i)
+        for (i in 0 until matches.length()) {
+            val match = matches.getJSONObject(i)
 
-            val tournament = event
-                .optJSONObject("tournament")
-                ?.optString("name", "") ?: ""
+            val competition =
+                match.optString("competition", "")
 
-            val normalized = tournament.lowercase(Locale("tr", "TR"))
+            val normalized =
+                competition.lowercase(Locale("tr", "TR"))
 
             if (allowed.none { normalized.contains(it) }) {
                 continue
             }
 
-            val home = event.optJSONObject("homeTeam")
-                ?.optString("name", "Ev sahibi") ?: "Ev sahibi"
+            val home = match.optString("home", "Ev sahibi")
+            val away = match.optString("away", "Deplasman")
 
-            val away = event.optJSONObject("awayTeam")
-                ?.optString("name", "Deplasman") ?: "Deplasman"
+            val status = match.optString("status_text", "Bilinmiyor")
 
-            val timestamp = event.optLong("startTimestamp", 0)
-
-            val time = if (timestamp > 0) {
-                SimpleDateFormat("HH:mm", Locale.getDefault())
-                    .format(Date(timestamp * 1000))
-            } else {
+            val timeText = match.optString("time", "")
+            val time = try {
+                val input = SimpleDateFormat(
+                    "yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US
+                )
+                val output = SimpleDateFormat(
+                    "HH:mm", Locale.getDefault()
+                )
+                output.format(input.parse(timeText) ?: Date())
+            } catch (e: Exception) {
                 "--:--"
             }
 
-            val status = event.optJSONObject("status")
-                ?.optString("type", "") ?: ""
-
-            val matchStatus = when (status) {
-                "finished" -> "Bitti"
-                "inprogress" -> "CANLI"
-                "canceled", "postponed" -> "İptal / Ertelendi"
-                else -> "Başlamadı"
+            val homeScore = if (match.isNull("home_score")) {
+                ""
+            } else {
+                match.optString("home_score", "")
             }
 
-            val homeScore = event.optJSONObject("homeScore")
-            val awayScore = event.optJSONObject("awayScore")
-
-            val score = if (
-                homeScore != null &&
-                awayScore != null &&
-                homeScore.has("current") &&
-                awayScore.has("current")
-            ) {
-                "${homeScore.optInt("current")} - ${awayScore.optInt("current")}"
-            } else {
+            val awayScore = if (match.isNull("away_score")) {
                 ""
+            } else {
+                match.optString("away_score", "")
+            }
+
+            val score = if (homeScore.isNotEmpty() &&
+                awayScore.isNotEmpty()) {
+                "$homeScore - $awayScore"
+            } else {
+                "vs"
             }
 
             val card = TextView(this).apply {
-                text = "$time • $matchStatus\n$home - $away\n$tournament" +
-                    if (score.isNotEmpty()) "\nSkor: $score" else ""
-
+                text = "$competition\n\n$time • $status\n$home\n$score\n$away"
                 textSize = 16f
-                setPadding(18, 18, 18, 18)
-                setBackgroundResource(
-                    android.R.drawable.dialog_holo_light_frame
+                setTextColor(android.graphics.Color.WHITE)
+                setPadding(20, 20, 20, 20)
+                setBackgroundColor(
+                    android.graphics.Color.rgb(30, 42, 62)
                 )
             }
 
@@ -174,20 +164,19 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
+            params.setMargins(0, 0, 0, 14)
 
-            params.setMargins(0, 0, 0, 12)
             container.addView(card, params)
-
             count++
         }
 
         if (count == 0) {
             val empty = TextView(this).apply {
-                text = "Bugün seçilen liglerde maç bulunamadı."
+                text = "Seçilen liglerde bugün maç bulunamadı."
                 textSize = 16f
-                setPadding(8, 24, 8, 24)
+                setTextColor(android.graphics.Color.WHITE)
+                setPadding(12, 24, 12, 24)
             }
-
             container.addView(empty)
         }
     }
@@ -197,4 +186,3 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 }
-
