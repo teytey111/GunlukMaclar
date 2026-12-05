@@ -2,17 +2,9 @@ package com.halilpehlivan.gunlukmaclar
 
 import android.os.Bundle
 import android.view.View
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
+import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -31,21 +23,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var refreshButton: Button
 
-    private val allowed = listOf(
-        "champions league",
-        "europa league",
-        "conference league",
-        "premier league",
-        "süper lig",
-        "super lig",
-        "1. lig",
-        "2. lig",
-        "3. lig"
-    )
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         setContentView(R.layout.activity_main)
 
         container = findViewById(R.id.matchesContainer)
@@ -60,6 +39,45 @@ class MainActivity : AppCompatActivity() {
         loadMatches()
     }
 
+    private fun isTargetCompetition(match: JSONObject): Boolean {
+
+        val name = match.optString("competition", "")
+            .lowercase(Locale("tr", "TR"))
+
+        val country = match.optString("country_slug", "")
+            .lowercase(Locale.US)
+
+        if (name.contains("women") ||
+            name.contains("kadın") ||
+            name.contains("kadin")) {
+            return false
+        }
+
+        // UEFA organizasyonları
+        if (name.contains("champions league") ||
+            name.contains("europa league") ||
+            name.contains("conference league")) {
+            return true
+        }
+
+        // İngiltere Premier Lig
+        if (country == "england" &&
+            name == "premier league") {
+            return true
+        }
+
+        // Türkiye ligleri
+        if (country == "turkey" || country == "turkiye") {
+            return name.contains("süper lig") ||
+                name.contains("super lig") ||
+                name.contains("1. lig") ||
+                name.contains("2. lig") ||
+                name.contains("3. lig")
+        }
+
+        return false
+    }
+
     private fun loadMatches() {
 
         val date = SimpleDateFormat(
@@ -72,13 +90,12 @@ class MainActivity : AppCompatActivity() {
         refreshButton.isEnabled = false
 
         scope.launch {
-
             try {
 
                 val result = withContext(Dispatchers.IO) {
 
                     val url =
-                        "https://www.sofascore.com/api/v1/sport/football/scheduled-events/$date"
+                        "https://sportscore.com/api/v1/fixtures/?sport=football&date=$date"
 
                     val request = Request.Builder()
                         .url(url)
@@ -98,8 +115,7 @@ class MainActivity : AppCompatActivity() {
 
                 render(result)
 
-                statusText.text =
-                    "Güncellendi • $date"
+                statusText.text = "Veriler güncellendi • $date"
 
             } catch (e: Exception) {
 
@@ -118,168 +134,115 @@ class MainActivity : AppCompatActivity() {
 
         container.removeAllViews()
 
-        val events =
-            JSONObject(json).optJSONArray("events")
-                ?: return
+        val matches = JSONObject(json).optJSONArray("matches")
+
+        if (matches == null) {
+            statusText.text = "Maç listesi bulunamadı."
+            return
+        }
 
         var count = 0
 
-        for (i in 0 until events.length()) {
+        for (i in 0 until matches.length()) {
 
-            val e = events.getJSONObject(i)
+            val match = matches.getJSONObject(i)
 
-            val tournament =
-                e.optJSONObject("tournament")
-                    ?.optString("name", "")
-                    ?: ""
-
-            val tournamentLower =
-                tournament.lowercase(Locale("tr", "TR"))
-
-            if (allowed.none {
-                    tournamentLower.contains(it)
-                }) {
+            if (!isTargetCompetition(match)) {
                 continue
             }
 
+            val competition =
+                match.optString("competition", "")
+
             val home =
-                e.optJSONObject("homeTeam")
-                    ?.optString("name", "Ev sahibi")
-                    ?: "Ev sahibi"
+                match.optString("home", "Ev sahibi")
 
             val away =
-                e.optJSONObject("awayTeam")
-                    ?.optString("name", "Deplasman")
-                    ?: "Deplasman"
+                match.optString("away", "Deplasman")
 
-            val timestamp =
-                e.optLong("startTimestamp", 0)
+            val timeText = match.optString("time", "")
 
-            val time =
-                if (timestamp > 0) {
-                    SimpleDateFormat(
-                        "HH:mm",
-                        Locale.getDefault()
-                    ).format(
-                        Date(timestamp * 1000)
-                    )
-                } else {
-                    "--:--"
-                }
-
-            val status =
-                e.optJSONObject("status")
-                    ?.optString("type", "")
-                    ?: ""
-
-            val matchStatus = when (status) {
-
-                "finished" ->
-                    "Bitti"
-
-                "inprogress" ->
-                    "CANLI"
-
-                "canceled",
-                "postponed" ->
-                    "İptal/Ertelendi"
-
-                else ->
-                    "Başlamadı"
-            }
-
-            val homeScore =
-                e.optJSONObject("homeScore")
-                    ?.optInt("current")
-
-            val awayScore =
-                e.optJSONObject("awayScore")
-                    ?.optInt("current")
-
-            val score =
-                if (homeScore != null &&
-                    awayScore != null
-                ) {
-                    "$homeScore - $awayScore"
-                } else {
-                    ""
-                }
-
-            val card =
-                TextView(this).apply {
-
-                    text =
-                        "$time • $matchStatus\n" +
-                        "$home - $away\n" +
-                        "$tournament" +
-                        if (score.isNotEmpty()) {
-                            "\nSkor: $score"
-                        } else {
-                            ""
-                        }
-
-                    textSize = 16f
-
-                    setPadding(
-                        18,
-                        18,
-                        18,
-                        18
-                    )
-
-                    setBackgroundResource(
-                        android.R.drawable
-                            .dialog_holo_light_frame
-                    )
-                }
-
-            val params =
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+            val time = try {
+                val input = SimpleDateFormat(
+                    "yyyy-MM-dd'T'HH:mm:ssXXX",
+                    Locale.US
                 )
 
-            params.setMargins(
-                0,
-                0,
-                0,
-                12
+                val output = SimpleDateFormat(
+                    "HH:mm",
+                    Locale.getDefault()
+                )
+
+                output.format(input.parse(timeText) ?: Date())
+
+            } catch (e: Exception) {
+                "--:--"
+            }
+
+            val status =
+                match.optString("status_text", "Bilinmiyor")
+
+            val homeScore =
+                if (match.isNull("home_score")) ""
+                else match.optString("home_score")
+
+            val awayScore =
+                if (match.isNull("away_score")) ""
+                else match.optString("away_score")
+
+            val score =
+                if (homeScore.isNotEmpty() &&
+                    awayScore.isNotEmpty()) {
+                    "$homeScore - $awayScore"
+                } else {
+                    "vs"
+                }
+
+            val card = TextView(this).apply {
+
+                text =
+                    "$competition\n\n" +
+                    "$time • $status\n" +
+                    "$home\n" +
+                    "$score\n" +
+                    "$away"
+
+                textSize = 16f
+                setTextColor(android.graphics.Color.WHITE)
+                setPadding(20, 20, 20, 20)
+
+                setBackgroundColor(
+                    android.graphics.Color.rgb(30, 42, 62)
+                )
+            }
+
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
             )
 
-            container.addView(
-                card,
-                params
-            )
+            params.setMargins(0, 0, 0, 12)
+
+            container.addView(card, params)
 
             count++
         }
 
         if (count == 0) {
 
-            val empty =
-                TextView(this).apply {
-
-                    text =
-                        "Bugün seçilen liglerde maç bulunamadı."
-
-                    textSize = 16f
-
-                    setPadding(
-                        8,
-                        24,
-                        8,
-                        24
-                    )
-                }
+            val empty = TextView(this).apply {
+                text = "Hedef liglerde bugün maç bulunamadı."
+                textSize = 16f
+                setTextColor(android.graphics.Color.WHITE)
+                setPadding(12, 24, 12, 24)
+            }
 
             container.addView(empty)
         }
     }
 
     override fun onDestroy() {
-
         scope.cancel()
-
         super.onDestroy()
     }
 }
