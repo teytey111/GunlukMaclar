@@ -1,8 +1,7 @@
 package com.halilpehlivan.gunlukmaclar
 
 import android.os.Bundle
-import android.graphics.Color
-import android.view.Gravity
+import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import kotlinx.coroutines.*
@@ -16,9 +15,11 @@ import java.util.TimeZone
 
 class MainActivity : AppCompatActivity() {
 
+    // API-Football panelinden aldığın anahtarı buraya yaz.
+    private val API_KEY = "2588eae4a257b30664ccafab065ce010"
+
     private val client = OkHttpClient()
-    private val scope =
-        CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private lateinit var container: LinearLayout
     private lateinit var statusText: TextView
@@ -41,54 +42,62 @@ class MainActivity : AppCompatActivity() {
         loadMatches()
     }
 
-    private fun isTargetCompetition(match: JSONObject): Boolean {
+    private fun isTargetCompetition(
+        league: JSONObject,
+        home: String,
+        away: String
+    ): Boolean {
 
-    val name = match.optString("competition", "")
-        .lowercase(Locale("tr", "TR"))
+        val name = league.optString("name", "")
+            .lowercase(Locale.ROOT)
 
-    val country = match.optString("country_slug", "")
-        .lowercase(Locale.US)
+        val country = league.optString("country", "")
+            .lowercase(Locale.ROOT)
 
-    val home = match.optString("home", "")
-        .lowercase(Locale.US)
+        val teams = "$home $away".lowercase(Locale.ROOT)
 
-    val away = match.optString("away", "")
-        .lowercase(Locale.US)
+        // Kadın ve genç takımları dışarıda tut.
+        val excluded = listOf(
+            "women", "woman", "ladies",
+            "u17", "u18", "u19", "u20", "u21",
+            "youth", "junior"
+        )
 
-    // Kadın takımlarını ele
-    val womenPattern = Regex("""\b(women|woman|ladies)\b|\(w\)""")
+        if (excluded.any {
+                name.contains(it) || teams.contains(it)
+            }) return false
 
-    if (womenPattern.containsMatchIn(name) ||
-        womenPattern.containsMatchIn(home) ||
-        womenPattern.containsMatchIn(away)) {
+        // UEFA kupaları
+        if (name.contains("champions league") ||
+            name.contains("europa league") ||
+            name.contains("conference league")) {
+            return true
+        }
+
+        // İngiltere Premier Lig
+        if (country == "england" &&
+            name == "premier league") {
+            return true
+        }
+
+        // Türkiye ligleri
+        if (country == "turkey") {
+            return name.contains("süper lig") ||
+                name.contains("super lig") ||
+                name.contains("1. lig") ||
+                name.contains("2. lig") ||
+                name.contains("3. lig")
+        }
+
         return false
     }
 
-    // UEFA organizasyonları
-    if (name.contains("champions league") ||
-        name.contains("europa league") ||
-        name.contains("conference league")) {
-        return true
-    }
-
-    // İngiltere Premier Lig
-    if (country == "england" && name == "premier league") {
-        return true
-    }
-
-    // Türkiye ligleri
-    if (country == "turkey" || country == "turkiye") {
-        return name.contains("süper lig") ||
-            name.contains("super lig") ||
-            name.contains("1. lig") ||
-            name.contains("2. lig") ||
-            name.contains("3. lig")
-    }
-
-    return false
-    }
-
     private fun loadMatches() {
+
+        if (API_KEY == "BURAYA_API_ANAHTARINI_YAPISTIR") {
+            statusText.text = "Önce API anahtarını MainActivity.kt içine ekle."
+            return
+        }
 
         val date = SimpleDateFormat(
             "yyyy-MM-dd",
@@ -96,44 +105,41 @@ class MainActivity : AppCompatActivity() {
         ).format(Date())
 
         statusText.text = "Maçlar getiriliyor..."
-        progress.visibility = ProgressBar.VISIBLE
+        progress.visibility = View.VISIBLE
         refreshButton.isEnabled = false
-        container.removeAllViews()
 
         scope.launch {
             try {
-
                 val result = withContext(Dispatchers.IO) {
 
                     val url =
-                        "https://sportscore.com/api/v1/fixtures/?sport=football&date=$date"
+                        "https://v3.football.api-sports.io/fixtures?date=$date"
 
                     val request = Request.Builder()
                         .url(url)
-                        .header("User-Agent", "Mozilla/5.0")
+                        .addHeader("x-apisports-key", API_KEY)
                         .build()
 
                     client.newCall(request).execute().use { response ->
 
+                        val body = response.body?.string()
+                            ?: error("Sunucudan boş cevap geldi.")
+
                         if (!response.isSuccessful) {
-                            error("Sunucu hatası: HTTP ${response.code}")
+                            error("HTTP ${response.code}: $body")
                         }
 
-                        response.body?.string()
-                            ?: error("Sunucudan boş cevap geldi")
+                        body
                     }
                 }
 
                 render(result, date)
 
             } catch (e: Exception) {
-
                 statusText.text =
                     "Veri alınamadı: ${e.message}"
-
             } finally {
-
-                progress.visibility = ProgressBar.GONE
+                progress.visibility = View.GONE
                 refreshButton.isEnabled = true
             }
         }
@@ -143,10 +149,18 @@ class MainActivity : AppCompatActivity() {
 
         container.removeAllViews()
 
-        val matches = JSONObject(json).optJSONArray("matches")
+        val root = JSONObject(json)
+
+        val errors = root.optJSONObject("errors")
+        if (errors != null && errors.length() > 0) {
+            statusText.text = "API hatası: $errors"
+            return
+        }
+
+        val matches = root.optJSONArray("response")
 
         if (matches == null) {
-            statusText.text = "Maç listesi bulunamadı."
+            statusText.text = "Maç listesi alınamadı."
             return
         }
 
@@ -154,22 +168,31 @@ class MainActivity : AppCompatActivity() {
 
         for (i in 0 until matches.length()) {
 
-            val match = matches.optJSONObject(i) ?: continue
+            val item = matches.optJSONObject(i) ?: continue
 
-            if (!isTargetCompetition(match)) {
+            val league = item.optJSONObject("league")
+                ?: continue
+
+            val teams = item.optJSONObject("teams")
+                ?: continue
+
+            val home = teams.optJSONObject("home")
+                ?.optString("name", "") ?: ""
+
+            val away = teams.optJSONObject("away")
+                ?.optString("name", "") ?: ""
+
+            if (!isTargetCompetition(league, home, away)) {
                 continue
             }
 
-            val competition =
-                match.optString("competition", "Lig bilgisi yok")
+            val fixture = item.optJSONObject("fixture")
+                ?: continue
 
-            val home =
-                match.optString("home", "Ev sahibi")
-
-            val away =
-                match.optString("away", "Deplasman")
-
-            val timeText = match.optString("time", "")
+            val dateText = fixture.optString("date", "")
+            val status = fixture.optJSONObject("status")
+                ?.optString("long", "Bilinmiyor")
+                ?: "Bilinmiyor"
 
             val time = try {
                 val input = SimpleDateFormat(
@@ -177,113 +200,70 @@ class MainActivity : AppCompatActivity() {
                     Locale.US
                 )
 
-                input.timeZone = TimeZone.getTimeZone("UTC")
-
                 val output = SimpleDateFormat(
                     "HH:mm",
                     Locale.getDefault()
                 )
 
                 output.timeZone = TimeZone.getDefault()
-
-                output.format(input.parse(timeText) ?: Date())
+                output.format(input.parse(dateText) ?: Date())
 
             } catch (e: Exception) {
                 "--:--"
             }
 
-            val status =
-                match.optString("status_text", "Bilinmiyor")
-
-            val homeScore =
-                match.optString("home_score", "")
-
-            val awayScore =
-                match.optString("away_score", "")
+            val goals = item.optJSONObject("goals")
+            val homeScore = goals?.opt("home")
+            val awayScore = goals?.opt("away")
 
             val score = if (
-                homeScore.isNotEmpty() &&
-                awayScore.isNotEmpty()
+                homeScore != null && homeScore != JSONObject.NULL &&
+                awayScore != null && awayScore != JSONObject.NULL
             ) {
                 "$homeScore - $awayScore"
             } else {
-                "VS"
+                "vs"
             }
 
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(24, 20, 24, 20)
-                setBackgroundColor(Color.rgb(30, 42, 62))
-            }
+            val leagueName = league.optString("name", "")
+            val country = league.optString("country", "")
 
-            val leagueText = TextView(this).apply {
-                text = competition.uppercase(Locale.getDefault())
-                textSize = 13f
-                setTextColor(Color.rgb(100, 200, 255))
-                setTypeface(null, android.graphics.Typeface.BOLD)
-            }
+            val card = TextView(this).apply {
+                text =
+                    "$country • $leagueName\n\n" +
+                    "$time • $status\n" +
+                    "$home\n" +
+                    "$score\n" +
+                    "$away"
 
-            val timeView = TextView(this).apply {
-                text = "$time  •  $status"
-                textSize = 13f
-                setTextColor(Color.LTGRAY)
-                setPadding(0, 8, 0, 12)
+                textSize = 16f
+                setTextColor(android.graphics.Color.WHITE)
+                setPadding(20, 20, 20, 20)
+                setBackgroundColor(
+                    android.graphics.Color.rgb(30, 42, 62)
+                )
             }
-
-            val homeView = TextView(this).apply {
-                text = home
-                textSize = 17f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setTypeface(null, android.graphics.Typeface.BOLD)
-            }
-
-            val scoreView = TextView(this).apply {
-                text = score
-                textSize = 22f
-                setTextColor(Color.rgb(100, 230, 150))
-                gravity = Gravity.CENTER
-                setPadding(0, 8, 0, 8)
-                setTypeface(null, android.graphics.Typeface.BOLD)
-            }
-
-            val awayView = TextView(this).apply {
-                text = away
-                textSize = 17f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setTypeface(null, android.graphics.Typeface.BOLD)
-            }
-
-            card.addView(leagueText)
-            card.addView(timeView)
-            card.addView(homeView)
-            card.addView(scoreView)
-            card.addView(awayView)
 
             val params = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
 
-            params.setMargins(0, 0, 0, 14)
-
+            params.setMargins(0, 0, 0, 12)
             container.addView(card, params)
 
             count++
         }
 
         statusText.text =
-            "Güncellendi • $date • $count maç bulundu"
+            "$date • $count hedef lig maçı bulundu."
 
         if (count == 0) {
-
             val empty = TextView(this).apply {
-                text = "Hedef liglerde bugün maç bulunamadı."
+                text = "Seçtiğimiz liglerde bugün maç bulunamadı."
                 textSize = 16f
-                setTextColor(Color.WHITE)
+                setTextColor(android.graphics.Color.WHITE)
                 setPadding(12, 24, 12, 24)
-                gravity = Gravity.CENTER
             }
 
             container.addView(empty)
