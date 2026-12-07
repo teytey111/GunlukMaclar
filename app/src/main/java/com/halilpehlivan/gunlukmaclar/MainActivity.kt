@@ -95,7 +95,7 @@ class MainActivity : AppCompatActivity() {
 
         searchInput = EditText(this).apply {
             hint = "Takım veya maç ara..."
-            singleLine = true
+            setSingleLine(true)
             textSize = 16f
             setPadding(20, 12, 20, 12)
         }
