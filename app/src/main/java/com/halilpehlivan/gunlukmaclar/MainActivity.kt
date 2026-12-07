@@ -21,7 +21,7 @@ import kotlin.math.pow
 
 class MainActivity : AppCompatActivity() {
 
-    private val API_KEY = "5f9c5dd2626df66c298bb3300de0e287"
+    private val API_KEY = "e8a0675c12ae3d970e80175f91ce38db"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
