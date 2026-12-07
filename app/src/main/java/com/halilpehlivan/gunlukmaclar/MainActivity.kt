@@ -372,61 +372,84 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showMatchAnalysis(item: JSONObject) {
+private fun showMatchAnalysis(item: JSONObject) {
 
-        val fixture = item.optJSONObject("fixture") ?: return
-        val fixtureId = fixture.optInt("id", 0)
+    val fixture = item.optJSONObject("fixture") ?: return
+    val fixtureId = fixture.optInt("id", 0)
+    if (fixtureId <= 0) return
 
-        if (fixtureId <= 0) return
+    val teams = item.optJSONObject("teams") ?: return
 
-        val teams = item.optJSONObject("teams") ?: return
+    val home = teams.optJSONObject("home")
+        ?.optString("name", "") ?: ""
 
-        val home = teams.optJSONObject("home")
-            ?.optString("name", "") ?: ""
+    val away = teams.optJSONObject("away")
+        ?.optString("name", "") ?: ""
 
-        val away = teams.optJSONObject("away")
-            ?.optString("name", "") ?: ""
+    val dialogText = TextView(this).apply {
+        text = "Analiz hazırlanıyor..."
+        textSize = 16f
+        setTextColor(android.graphics.Color.WHITE)
+        setPadding(24, 24, 24, 24)
+        setBackgroundColor(android.graphics.Color.BLACK)
+        setTextIsSelectable(true)
+    }
 
-        val league = item.optJSONObject("league")
-        val leagueName = league?.optString("name", "") ?: ""
+    val scrollView = ScrollView(this).apply {
+        setBackgroundColor(android.graphics.Color.BLACK)
+        addView(dialogText)
+    }
 
-        val dialogText = TextView(this).apply {
-            text = "Analiz hazırlanıyor..."
-            textSize = 15f
-            setTextColor(android.graphics.Color.WHITE)
-            setPadding(24, 20, 24, 20)
-        }
+    val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+        .setTitle("$home - $away")
+        .setView(scrollView)
+        .setPositiveButton("KAPAT", null)
+        .create()
 
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("$home - $away")
-            .setView(ScrollView(this).apply {
-                addView(dialogText)
-            })
-            .setPositiveButton("Kapat", null)
-            .create()
+    dialog.setOnShowListener {
+        dialog.window?.setBackgroundDrawableResource(
+            android.R.color.black
+        )
 
-        dialog.show()
+        dialog.getButton(
+            androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE
+        )?.setTextColor(android.graphics.Color.WHITE)
 
-        val cached = analysisCache[fixtureId]
-        if (cached != null) {
-            dialogText.text = cached
-            return
-        }
+        dialog.findViewById<TextView>(
+            androidx.appcompat.R.id.alertTitle
+        )?.setTextColor(android.graphics.Color.WHITE)
+    }
 
-        scope.launch {
-            try {
-                val analysis = withContext(Dispatchers.IO) {
-                    analyzeMatch(item)
-                }
+    dialog.show()
 
-                analysisCache[fixtureId] = analysis
+    val cached = analysisCache[fixtureId]
+
+    if (cached != null) {
+        dialogText.text = cached
+        return
+    }
+
+    scope.launch {
+        try {
+            val analysis = withContext(Dispatchers.IO) {
+                analyzeMatch(item)
+            }
+
+            analysisCache[fixtureId] = analysis
+
+            if (!isFinishing && !isDestroyed && dialog.isShowing) {
                 dialogText.text = analysis
+            }
 
-            } catch (e: Exception) {
-                dialogText.text = "Analiz alınamadı: ${e.message}"
+        } catch (e: Exception) {
+            if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                dialogText.text = "Analiz alınamadı:\n${e.message}"
             }
         }
     }
+}
+
+    
 
     private fun analyzeMatch(item: JSONObject): String {
 
