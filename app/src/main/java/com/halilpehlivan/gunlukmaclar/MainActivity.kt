@@ -2,9 +2,8 @@
 package com.halilpehlivan.gunlukmaclar
 
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import kotlinx.coroutines.*
@@ -21,7 +20,7 @@ import kotlin.math.pow
 
 class MainActivity : AppCompatActivity() {
 
-    private val API_KEY = "e8a0675c12ae3d970e80175f91ce38db"
+    private val API_KEY = "3f53ed260bbaf3c2b6913e0dddec8a5c"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -35,7 +34,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var refreshButton: Button
     private lateinit var standingsButton: Button
-
     private lateinit var searchInput: EditText
     private lateinit var searchButton: Button
 
@@ -43,6 +41,17 @@ class MainActivity : AppCompatActivity() {
     private var currentDate = ""
 
     private val analysisCache = mutableMapOf<Int, String>()
+
+    private val leagues = listOf(
+        39 to "İngiltere Premier Lig",
+        2 to "UEFA Şampiyonlar Ligi",
+        3 to "UEFA Avrupa Ligi",
+        848 to "UEFA Konferans Ligi",
+        203 to "Türkiye Süper Lig",
+        204 to "Türkiye 1. Lig",
+        205 to "Türkiye 2. Lig",
+        206 to "Türkiye 3. Lig"
+    )
 
     private data class PredictionData(
         val home: Double?,
@@ -77,54 +86,27 @@ class MainActivity : AppCompatActivity() {
         progress = findViewById(R.id.progress)
         refreshButton = findViewById(R.id.refreshButton)
         standingsButton = findViewById(R.id.standingsButton)
+        searchInput = findViewById(R.id.searchInput)
+        searchButton = findViewById(R.id.searchButton)
 
-        createSearchBar()
+        searchButton.setOnClickListener {
+            filterMatches(searchInput.text.toString().trim())
+        }
+
+        searchInput.setOnEditorActionListener { _, _, _ ->
+            filterMatches(searchInput.text.toString().trim())
+            true
+        }
 
         refreshButton.setOnClickListener {
             loadMatches()
         }
 
         standingsButton.setOnClickListener {
-            openTffStandings()
+            openStandings()
         }
 
         loadMatches()
-    }
-
-    private fun createSearchBar() {
-
-        searchInput = EditText(this).apply {
-            hint = "Takım veya maç ara..."
-            setSingleLine(true)
-            textSize = 16f
-            setPadding(20, 12, 20, 12)
-        }
-
-        searchButton = Button(this).apply {
-            text = "ARA"
-            setOnClickListener {
-                filterMatches(searchInput.text.toString().trim())
-            }
-        }
-
-        val searchLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(8, 8, 8, 8)
-            addView(
-                searchInput,
-                LinearLayout.LayoutParams(0, 55, 1f)
-            )
-            addView(
-                searchButton,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    55
-                )
-            )
-        }
-
-        container.addView(searchLayout, 0)
     }
 
     private fun isTargetCompetition(
@@ -143,9 +125,9 @@ class MainActivity : AppCompatActivity() {
             "youth", "junior"
         )
 
-        if (excluded.any {
-                name.contains(it) || teams.contains(it)
-            }) return false
+        if (excluded.any { name.contains(it) || teams.contains(it) }) {
+            return false
+        }
 
         if (name.contains("champions league") ||
             name.contains("europa league") ||
@@ -195,9 +177,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadMatches() {
 
-        if (API_KEY.isBlank() ||
-            API_KEY == "YENI_API_ANAHTARINI_BURAYA_YAZ") {
-            statusText.text = "Önce API anahtarını ekle."
+        if (API_KEY.isBlank() || API_KEY == "BURAYA_YENI_API_KEY") {
+            statusText.text = "API anahtarını MainActivity.kt içine ekle."
             return
         }
 
@@ -208,10 +189,11 @@ class MainActivity : AppCompatActivity() {
             timeZone = TimeZone.getTimeZone("Europe/Istanbul")
         }.format(Date())
 
-        statusText.text = "Bütün maçlar getiriliyor..."
+        statusText.text = "Maçlar getiriliyor..."
         progress.visibility = View.VISIBLE
         refreshButton.isEnabled = false
         standingsButton.isEnabled = false
+        searchButton.isEnabled = false
 
         scope.launch {
             try {
@@ -219,7 +201,7 @@ class MainActivity : AppCompatActivity() {
 
                     val url =
                         "https://v3.football.api-sports.io/fixtures" +
-                        "?date=$currentDate&timezone=Europe/Istanbul"
+                            "?date=$currentDate&timezone=Europe/Istanbul"
 
                     val json = apiRequest(url)
                         ?: error("Maç verisi alınamadı. API bağlantısını kontrol et.")
@@ -258,6 +240,7 @@ class MainActivity : AppCompatActivity() {
                 progress.visibility = View.GONE
                 refreshButton.isEnabled = true
                 standingsButton.isEnabled = true
+                searchButton.isEnabled = true
             }
         }
     }
@@ -268,18 +251,21 @@ class MainActivity : AppCompatActivity() {
             allMatches
         } else {
             allMatches.filter { item ->
+
                 val teams = item.optJSONObject("teams")
+
                 val home = teams?.optJSONObject("home")
                     ?.optString("name", "") ?: ""
+
                 val away = teams?.optJSONObject("away")
                     ?.optString("name", "") ?: ""
 
                 val league = item.optJSONObject("league")
                 val leagueName = league?.optString("name", "") ?: ""
+                val country = league?.optString("country", "") ?: ""
 
-                val searchText = "$home $away $leagueName"
-
-                searchText.contains(query, ignoreCase = true)
+                "$home $away $leagueName $country"
+                    .contains(query, ignoreCase = true)
             }
         }
 
@@ -291,10 +277,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderMatches(matches: List<JSONObject>) {
 
-        container.removeViews(
-            1,
-            (container.childCount - 1).coerceAtLeast(0)
-        )
+        container.removeAllViews()
+
+        if (matches.isEmpty()) {
+            val emptyText = TextView(this).apply {
+                text = "Aramanıza uygun maç bulunamadı."
+                textSize = 16f
+                setTextColor(android.graphics.Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(16, 30, 16, 30)
+            }
+            container.addView(emptyText)
+            return
+        }
 
         for (item in matches) {
 
@@ -315,7 +310,6 @@ class MainActivity : AppCompatActivity() {
                     "yyyy-MM-dd'T'HH:mm:ssXXX",
                     Locale.US
                 )
-
                 val output = SimpleDateFormat("HH:mm", Locale.getDefault())
                 output.timeZone = TimeZone.getTimeZone("Europe/Istanbul")
                 output.format(input.parse(dateText) ?: Date())
@@ -331,10 +325,8 @@ class MainActivity : AppCompatActivity() {
             val awayScore = goals?.opt("away")
 
             val score = if (
-                homeScore != null &&
-                homeScore != JSONObject.NULL &&
-                awayScore != null &&
-                awayScore != JSONObject.NULL
+                homeScore != null && homeScore != JSONObject.NULL &&
+                awayScore != null && awayScore != JSONObject.NULL
             ) {
                 "$homeScore - $awayScore"
             } else {
@@ -343,121 +335,96 @@ class MainActivity : AppCompatActivity() {
 
             val card = TextView(this).apply {
                 text =
-                    "${league.optString("country", "")} • " +
-                    "${league.optString("name", "")}\n\n" +
-                    "$home\n" +
-                    "$score\n" +
-                    "$away\n\n" +
-                    "$time • $status\n\n" +
-                    "Analizleri görmek için dokun  ›"
+                    "${league.optString("country", "")} • ${league.optString("name", "")}\n\n" +
+                    "$home\n$score\n$away\n\n" +
+                    "$time • $status\n\nAnalizleri görmek için dokun  ›"
 
                 textSize = 16f
                 setTextColor(android.graphics.Color.WHITE)
                 setPadding(22, 22, 22, 22)
-                setBackgroundColor(
-                    android.graphics.Color.rgb(30, 42, 62)
-                )
-                setOnClickListener {
-                    showMatchAnalysis(item)
-                }
+                setBackgroundColor(android.graphics.Color.rgb(30, 42, 62))
+                setOnClickListener { showMatchAnalysis(item) }
             }
 
             val params = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
-
             params.setMargins(8, 0, 8, 12)
             container.addView(card, params)
         }
     }
 
-private fun showMatchAnalysis(item: JSONObject) {
+    private fun showMatchAnalysis(item: JSONObject) {
 
-    val fixture = item.optJSONObject("fixture") ?: return
-    val fixtureId = fixture.optInt("id", 0)
-    if (fixtureId <= 0) return
+        val fixture = item.optJSONObject("fixture") ?: return
+        val fixtureId = fixture.optInt("id", 0)
+        if (fixtureId <= 0) return
 
-    val teams = item.optJSONObject("teams") ?: return
+        val teams = item.optJSONObject("teams") ?: return
+        val home = teams.optJSONObject("home")?.optString("name", "") ?: ""
+        val away = teams.optJSONObject("away")?.optString("name", "") ?: ""
 
-    val home = teams.optJSONObject("home")
-        ?.optString("name", "") ?: ""
+        val dialogText = TextView(this).apply {
+            text = "Analiz hazırlanıyor..."
+            textSize = 16f
+            setTextColor(android.graphics.Color.WHITE)
+            setPadding(24, 24, 24, 24)
+            setBackgroundColor(android.graphics.Color.BLACK)
+            setTextIsSelectable(true)
+        }
 
-    val away = teams.optJSONObject("away")
-        ?.optString("name", "") ?: ""
+        val scrollView = ScrollView(this).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            addView(dialogText)
+        }
 
-    val dialogText = TextView(this).apply {
-        text = "Analiz hazırlanıyor..."
-        textSize = 16f
-        setTextColor(android.graphics.Color.WHITE)
-        setPadding(24, 24, 24, 24)
-        setBackgroundColor(android.graphics.Color.BLACK)
-        setTextIsSelectable(true)
-    }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("$home - $away")
+            .setView(scrollView)
+            .setPositiveButton("KAPAT", null)
+            .create()
 
-    val scrollView = ScrollView(this).apply {
-        setBackgroundColor(android.graphics.Color.BLACK)
-        addView(dialogText)
-    }
-
-    val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-        .setTitle("$home - $away")
-        .setView(scrollView)
-        .setPositiveButton("KAPAT", null)
-        .create()
-
-    dialog.setOnShowListener {
-        dialog.window?.setBackgroundDrawableResource(
-            android.R.color.black
-        )
-
-        dialog.getButton(
-            androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE
-        )?.setTextColor(android.graphics.Color.WHITE)
-
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.black)
+        dialog.getButton(-1)?.setTextColor(android.graphics.Color.WHITE)
         dialog.findViewById<TextView>(
             androidx.appcompat.R.id.alertTitle
         )?.setTextColor(android.graphics.Color.WHITE)
-    }
 
-    dialog.show()
+        val cached = analysisCache[fixtureId]
+        if (cached != null) {
+            dialogText.text = cached
+            return
+        }
 
-    val cached = analysisCache[fixtureId]
+        scope.launch {
+            try {
+                val analysis = withContext(Dispatchers.IO) {
+                    analyzeMatch(item)
+                }
 
-    if (cached != null) {
-        dialogText.text = cached
-        return
-    }
+                analysisCache[fixtureId] = analysis
 
-    scope.launch {
-        try {
-            val analysis = withContext(Dispatchers.IO) {
-                analyzeMatch(item)
-            }
-
-            analysisCache[fixtureId] = analysis
-
-            if (!isFinishing && !isDestroyed && dialog.isShowing) {
-                dialogText.text = analysis
-            }
-
-        } catch (e: Exception) {
-            if (!isFinishing && !isDestroyed && dialog.isShowing) {
-                dialogText.text = "Analiz alınamadı:\n${e.message}"
+                if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                    dialogText.text = analysis
+                }
+            } catch (e: Exception) {
+                if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                    dialogText.text = "Analiz alınamadı:\n${e.message}"
+                }
             }
         }
     }
-}
-
-    
 
     private fun analyzeMatch(item: JSONObject): String {
 
-        val fixture = item.optJSONObject("fixture") ?: return "Maç bilgisi yok."
-        val teams = item.optJSONObject("teams") ?: return "Takım bilgisi yok."
+        val fixture = item.optJSONObject("fixture")
+            ?: return "Maç bilgisi yok."
+        val teams = item.optJSONObject("teams")
+            ?: return "Takım bilgisi yok."
 
         val fixtureId = fixture.optInt("id", 0)
-
         val home = teams.optJSONObject("home") ?: return "Ev sahibi bulunamadı."
         val away = teams.optJSONObject("away") ?: return "Deplasman bulunamadı."
 
@@ -472,11 +439,8 @@ private fun showMatchAnalysis(item: JSONObject) {
             "https://v3.football.api-sports.io/odds?fixture=$fixtureId"
         )
 
-        val homeId = home.optInt("id", 0)
-        val awayId = away.optInt("id", 0)
-
-        val homeForm = fetchTeamForm(homeId)
-        val awayForm = fetchTeamForm(awayId)
+        val homeForm = fetchTeamForm(home.optInt("id", 0))
+        val awayForm = fetchTeamForm(away.optInt("id", 0))
 
         val prediction = parsePrediction(predictionJson)
         val odds = parseOdds(oddsJson, homeName, awayName)
@@ -485,29 +449,23 @@ private fun showMatchAnalysis(item: JSONObject) {
         val value = calculateValue(prediction, odds)
 
         return buildString {
-
             append("${item.optJSONObject("league")?.optString("name", "")}\n\n")
 
             append("API TAHMİN OLASILIKLARI\n")
-
             if (prediction != null) {
                 append("Ev sahibi: ${prediction.home ?: "—"}%\n")
                 append("Beraberlik: ${prediction.draw ?: "—"}%\n")
                 append("Deplasman: ${prediction.away ?: "—"}%\n")
                 append("API önerisi: ${prediction.advice}\n\n")
-
                 append("API SON 5 MAÇ FORMU\n")
                 append("Ev sahibi: ${prediction.homeLast5}\n")
                 append("Deplasman: ${prediction.awayLast5}\n\n")
-
-                append("TAKIM KARŞILAŞTIRMASI\n")
-                append("${prediction.comparison}\n\n")
+                append("TAKIM KARŞILAŞTIRMASI\n${prediction.comparison}\n\n")
             } else {
                 append("API tahmin verisi bulunamadı.\n\n")
             }
 
             append("$ownPrediction\n\n")
-
             append("MAÇ ÖNCESİ ORANLAR\n")
 
             if (odds != null) {
@@ -519,15 +477,13 @@ private fun showMatchAnalysis(item: JSONObject) {
                 append("Bu maç için oran bulunamadı.\n\n")
             }
 
-            append("$value")
+            append(value)
         }
     }
 
     private fun parsePercent(value: String): Double? {
-        return value.replace("%", "")
-            .replace(",", ".")
-            .trim()
-            .toDoubleOrNull()
+        return value.replace("%", "").replace(",", ".")
+            .trim().toDoubleOrNull()
     }
 
     private fun comparisonLine(
@@ -535,7 +491,6 @@ private fun showMatchAnalysis(item: JSONObject) {
         key: String,
         title: String
     ): String {
-
         val item = comparison?.optJSONObject(key)
             ?: return "$title: Veri yok"
 
@@ -556,12 +511,12 @@ private fun showMatchAnalysis(item: JSONObject) {
         val teams = first.optJSONObject("teams")
 
         val homeLast5 = teams?.optJSONObject("home")
-            ?.optJSONObject("last_5")
-            ?.optString("form", "Veri yok") ?: "Veri yok"
+            ?.optJSONObject("last_5")?.optString("form", "Veri yok")
+            ?: "Veri yok"
 
         val awayLast5 = teams?.optJSONObject("away")
-            ?.optJSONObject("last_5")
-            ?.optString("form", "Veri yok") ?: "Veri yok"
+            ?.optJSONObject("last_5")?.optString("form", "Veri yok")
+            ?: "Veri yok"
 
         val comparisonText = listOf(
             comparisonLine(comparison, "form", "Form"),
@@ -593,17 +548,14 @@ private fun showMatchAnalysis(item: JSONObject) {
         val response = json?.optJSONArray("response") ?: return null
 
         for (i in 0 until response.length()) {
-
             val fixtureData = response.optJSONObject(i) ?: continue
             val bookmakers = fixtureData.optJSONArray("bookmakers") ?: continue
 
             for (b in 0 until bookmakers.length()) {
-
                 val bookmaker = bookmakers.optJSONObject(b) ?: continue
                 val bets = bookmaker.optJSONArray("bets") ?: continue
 
                 for (j in 0 until bets.length()) {
-
                     val bet = bets.optJSONObject(j) ?: continue
                     val betName = bet.optString("name", "").lowercase(Locale.ROOT)
 
@@ -618,12 +570,10 @@ private fun showMatchAnalysis(item: JSONObject) {
                     var awayOdd: Double? = null
 
                     for (k in 0 until values.length()) {
-
                         val value = values.optJSONObject(k) ?: continue
                         val label = value.optString("value", "")
                         val odd = value.optString("odd", "")
-                            .replace(",", ".")
-                            .toDoubleOrNull()
+                            .replace(",", ".").toDoubleOrNull()
 
                         when {
                             label.equals("Home", true) ||
@@ -660,7 +610,7 @@ private fun showMatchAnalysis(item: JSONObject) {
 
         val url =
             "https://v3.football.api-sports.io/fixtures" +
-            "?team=$teamId&last=5&timezone=Europe/Istanbul"
+                "?team=$teamId&last=5&timezone=Europe/Istanbul"
 
         val json = apiRequest(url) ?: return null
         val matches = json.optJSONArray("response") ?: return null
@@ -671,7 +621,6 @@ private fun showMatchAnalysis(item: JSONObject) {
         val form = StringBuilder()
 
         for (i in 0 until matches.length()) {
-
             val item = matches.optJSONObject(i) ?: continue
             val fixture = item.optJSONObject("fixture") ?: continue
 
@@ -688,12 +637,10 @@ private fun showMatchAnalysis(item: JSONObject) {
 
             val homeGoals = goals.optInt("home", -1)
             val awayGoals = goals.optInt("away", -1)
-
             if (homeGoals < 0 || awayGoals < 0) continue
 
             val isHome = home.optInt("id", 0) == teamId
             val isAway = away.optInt("id", 0) == teamId
-
             if (!isHome && !isAway) continue
 
             val teamGoals = if (isHome) homeGoals else awayGoals
@@ -729,9 +676,7 @@ private fun showMatchAnalysis(item: JSONObject) {
     }
 
     private fun poisson(lambda: Double, goals: Int): Double {
-        return exp(-lambda) *
-            lambda.pow(goals.toDouble()) /
-            factorial(goals)
+        return exp(-lambda) * lambda.pow(goals.toDouble()) / factorial(goals)
     }
 
     private fun calculateOwnPrediction(
@@ -753,9 +698,7 @@ private fun showMatchAnalysis(item: JSONObject) {
 
         for (h in 0..8) {
             for (a in 0..8) {
-
-                val probability =
-                    poisson(homeExpected, h) *
+                val probability = poisson(homeExpected, h) *
                     poisson(awayExpected, a)
 
                 when {
@@ -770,20 +713,16 @@ private fun showMatchAnalysis(item: JSONObject) {
         if (total <= 0.0) return "KAZANACAĞIZ MODELİ\nHesaplanamadı."
 
         return buildString {
-
             append("KAZANACAĞIZ - KENDİ TAHMİNİMİZ\n")
             append("Ev sahibi: ${format(homeWin / total * 100)}%\n")
             append("Beraberlik: ${format(draw / total * 100)}%\n")
             append("Deplasman: ${format(awayWin / total * 100)}%\n\n")
-
             append("BEKLENEN GOLLER\n")
             append("Ev sahibi: ${format(homeExpected)}\n")
             append("Deplasman: ${format(awayExpected)}\n\n")
-
             append("SON MAÇ FORMU\n")
             append("Ev sahibi: ${home.form} (${home.played} maç)\n")
             append("Deplasman: ${away.form} (${away.played} maç)\n\n")
-
             append("Model: Son maçların gol ortalamaları + Poisson")
         }
     }
@@ -826,63 +765,184 @@ private fun showMatchAnalysis(item: JSONObject) {
         if (marketTotal <= 0.0) return "Değer analizi yapılamadı."
 
         val fairMarket = rawMarket.map { it / marketTotal }
-
         val names = listOf("Ev sahibi", "Beraberlik", "Deplasman")
         val labels = listOf("1", "X", "2")
 
         return buildString {
-
             append("DEĞER ANALİZİ\n")
-
             var hasValue = false
 
             for (i in 0..2) {
-
                 val edge = (p[i] - fairMarket[i]) * 100.0
                 val expectedReturn = (p[i] * o[i] - 1.0) * 100.0
 
                 append(
                     "${labels[i]} - ${names[i]}\n" +
-                    "Piyasa: ${format(fairMarket[i] * 100)}%\n" +
-                    "Tahmin: ${format(p[i] * 100)}%\n" +
-                    "Fark: ${format(edge)} puan\n" +
-                    "Beklenen getiri: ${format(expectedReturn)}%\n"
+                        "Piyasa: ${format(fairMarket[i] * 100)}%\n" +
+                        "Tahmin: ${format(p[i] * 100)}%\n" +
+                        "Fark: ${format(edge)} puan\n" +
+                        "Beklenen getiri: ${format(expectedReturn)}%\n"
                 )
 
                 if (edge > 0 && expectedReturn > 0) {
                     append("DEĞER ADAYI: ${labels[i]}\n")
                     hasValue = true
                 }
-
                 append("\n")
             }
 
-            if (!hasValue) {
-                append("Pozitif değer adayı bulunamadı.")
+            if (!hasValue) append("Pozitif değer adayı bulunamadı.")
+        }
+    }
+
+    // API ÜZERİNDEN PUAN DURUMU
+
+    private fun openStandings() {
+        val names = leagues.map { it.second }.toTypedArray()
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Lig seç")
+            .setItems(names) { _, which ->
+                loadStandings(leagues[which].first, leagues[which].second)
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
+    }
+
+    private fun loadStandings(leagueId: Int, leagueName: String) {
+
+        if (API_KEY.isBlank() || API_KEY == "BURAYA_YENI_API_KEY") {
+            statusText.text = "Önce API anahtarını ekle."
+            return
+        }
+
+        progress.visibility = View.VISIBLE
+        standingsButton.isEnabled = false
+        statusText.text = "$leagueName puan durumu getiriliyor..."
+
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+
+                    val season = SimpleDateFormat(
+                        "yyyy",
+                        Locale.US
+                    ).apply {
+                        timeZone = TimeZone.getTimeZone("Europe/Istanbul")
+                    }.format(Date())
+
+                    val url =
+                        "https://v3.football.api-sports.io/standings" +
+                            "?league=$leagueId&season=$season"
+
+                    val json = apiRequest(url)
+                        ?: error("Puan durumu alınamadı. API yanıtını kontrol et.")
+
+                    val response = json.optJSONArray("response")
+                        ?: return@withContext "Puan durumu bulunamadı."
+
+                    if (response.length() == 0) {
+                        return@withContext "Bu lig için puan durumu bulunamadı."
+                    }
+
+                    val league = response.optJSONObject(0)
+                        ?.optJSONObject("league")
+                        ?: return@withContext "Lig bilgisi bulunamadı."
+
+                    val standings = league.optJSONArray("standings")
+                        ?: return@withContext "Puan tablosu bulunamadı."
+
+                    if (standings.length() == 0) {
+                        return@withContext "Henüz puan tablosu oluşmamış."
+                    }
+
+                    val table = standings.optJSONArray(0)
+                        ?: return@withContext "Puan tablosu boş."
+
+                    buildString {
+                        append("$leagueName\n\n")
+                        append("Sıra  Takım                       O   G   B   M   AV   P\n")
+                        append("------------------------------------------------------\n")
+
+                        for (i in 0 until table.length()) {
+                            val row = table.optJSONObject(i) ?: continue
+                            val team = row.optJSONObject("team")
+                            val all = row.optJSONObject("all")
+                            val goals = row.optJSONObject("goals")
+
+                            val rank = row.optInt("rank", i + 1)
+                            val name = team?.optString("name", "—") ?: "—"
+                            val played = all?.optInt("played", 0) ?: 0
+                            val win = all?.optInt("win", 0) ?: 0
+                            val draw = all?.optInt("draw", 0) ?: 0
+                            val lose = all?.optInt("lose", 0) ?: 0
+                            val goalFor = goals?.optInt("for", 0) ?: 0
+                            val goalAgainst = goals?.optInt("against", 0) ?: 0
+                            val points = row.optInt("points", 0)
+
+                            val difference = goalFor - goalAgainst
+
+                            append(
+                                String.format(
+                                    Locale.getDefault(),
+                                    "%2d. %-25s %2d %2d %2d %2d %+3d %3d\n",
+                                    rank,
+                                    name.take(25),
+                                    played,
+                                    win,
+                                    draw,
+                                    lose,
+                                    difference,
+                                    points
+                                )
+                            )
+                        }
+                    }
+                }
+
+                showStandingsDialog(leagueName, result)
+
+            } catch (e: Exception) {
+                statusText.text = "Puan durumu hatası: ${e.message}"
+                showStandingsDialog(
+                    leagueName,
+                    "Puan durumu alınamadı.\n${e.message}"
+                )
+            } finally {
+                progress.visibility = View.GONE
+                standingsButton.isEnabled = true
             }
         }
     }
 
-    private fun openTffStandings() {
+    private fun showStandingsDialog(title: String, content: String) {
 
-        val webView = WebView(this)
-        webView.settings.javaScriptEnabled = true
-        webView.settings.domStorageEnabled = true
-        webView.webViewClient = WebViewClient()
-        webView.loadUrl("https://www.tff.org/?pageID=86")
-
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("TFF - Puan Durumları")
-            .setView(webView)
-            .setPositiveButton("Kapat", null)
-            .create()
-
-        dialog.setOnDismissListener {
-            webView.stopLoading()
-            webView.destroy()
+        val text = TextView(this).apply {
+            this.text = content
+            textSize = 13f
+            setTextColor(android.graphics.Color.WHITE)
+            setPadding(18, 18, 18, 18)
+            setTypeface(android.graphics.Typeface.MONOSPACE)
+            setTextIsSelectable(true)
         }
 
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            addView(text)
+        }
+
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(scroll)
+            .setPositiveButton("KAPAT", null)
+            .create()
+
         dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.black)
+        dialog.getButton(-1)?.setTextColor(android.graphics.Color.WHITE)
+        dialog.findViewById<TextView>(
+            androidx.appcompat.R.id.alertTitle
+        )?.setTextColor(android.graphics.Color.WHITE)
 
         dialog.window?.setLayout(
             (resources.displayMetrics.widthPixels * 0.95).toInt(),
