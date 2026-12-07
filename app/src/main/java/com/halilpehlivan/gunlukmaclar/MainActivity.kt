@@ -1,8 +1,6 @@
 
 package com.halilpehlivan.gunlukmaclar
 
-import kotlin.math.exp
-import kotlin.math.pow
 import android.os.Bundle
 import android.view.View
 import android.webkit.WebView
@@ -18,11 +16,13 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
-import kotlin.math.round
+import kotlin.math.exp
+import kotlin.math.pow
 
 class MainActivity : AppCompatActivity() {
 
-    private val API_KEY = "f8eb96256075b3f64ec0bdc4a46d755b"
+    // Yeni API anahtarını yalnızca kendi dosyana yaz.
+    private val API_KEY = "5f9c5dd2626df66c298bb3300de0e287"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -38,27 +38,28 @@ class MainActivity : AppCompatActivity() {
     private lateinit var standingsButton: Button
 
     private fun comparisonLine(
-    comparison: JSONObject?,
-    key: String,
-    title: String
-): String {
-    val item = comparison?.optJSONObject(key)
-        ?: return "$title: Veri yok"
+        comparison: JSONObject?,
+        key: String,
+        title: String
+    ): String {
+        val item = comparison?.optJSONObject(key)
+            ?: return "$title: Veri yok"
 
-    val home = item.optString("home", "—")
-    val away = item.optString("away", "—")
+        val home = item.optString("home", "—")
+        val away = item.optString("away", "—")
 
-    return "$title: Ev sahibi $home • Deplasman $away"
-}
+        return "$title: Ev sahibi $home • Deplasman $away"
+    }
+
     private data class PredictionData(
-    val home: Double?,
-    val draw: Double?,
-    val away: Double?,
-    val advice: String,
-    val comparison: String,
-    val homeLast5: String,
-    val awayLast5: String
-)
+        val home: Double?,
+        val draw: Double?,
+        val away: Double?,
+        val advice: String,
+        val comparison: String,
+        val homeLast5: String,
+        val awayLast5: String
+    )
 
     private data class OddsData(
         val bookmaker: String,
@@ -68,18 +69,18 @@ class MainActivity : AppCompatActivity() {
     )
 
     private data class MatchData(
-    val item: JSONObject,
-    val prediction: PredictionData?,
-    val odds: OddsData?,
-    val ownPrediction: String
-)
+        val item: JSONObject,
+        val prediction: PredictionData?,
+        val odds: OddsData?,
+        val ownPrediction: String
+    )
 
-private data class TeamForm(
-    val played: Int,
-    val goalsFor: Double,
-    val goalsAgainst: Double,
-    val form: String
-)
+    private data class TeamForm(
+        val played: Int,
+        val goalsFor: Double,
+        val goalsAgainst: Double,
+        val form: String
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -172,7 +173,7 @@ private data class TeamForm(
     private fun loadMatches() {
 
         if (API_KEY.isBlank() ||
-            API_KEY == "MEVCUT_API_ANAHTARINI_BURAYA_YAZ") {
+            API_KEY == "YENI_API_ANAHTARINI_BURAYA_YAZ") {
             statusText.text = "API anahtarını ekle."
             return
         }
@@ -180,7 +181,9 @@ private data class TeamForm(
         val date = SimpleDateFormat(
             "yyyy-MM-dd",
             Locale.US
-        ).format(Date())
+        ).apply {
+            timeZone = TimeZone.getTimeZone("Europe/Istanbul")
+        }.format(Date())
 
         statusText.text = "Maçlar ve analizler getiriliyor..."
         progress.visibility = View.VISIBLE
@@ -269,23 +272,25 @@ private data class TeamForm(
                 )
 
                 odds = parseOdds(oddsJson, home, away)
+
                 val homeId = teams.optJSONObject("home")?.optInt("id", 0) ?: 0
-val awayId = teams.optJSONObject("away")?.optInt("id", 0) ?: 0
+                val awayId = teams.optJSONObject("away")?.optInt("id", 0) ?: 0
 
-val homeForm = if (homeId > 0) fetchTeamForm(homeId) else null
-val awayForm = if (awayId > 0) fetchTeamForm(awayId) else null
+                val homeForm = if (homeId > 0) fetchTeamForm(homeId) else null
+                val awayForm = if (awayId > 0) fetchTeamForm(awayId) else null
 
-ownPrediction = calculateOwnPrediction(homeForm, awayForm)
+                ownPrediction = calculateOwnPrediction(homeForm, awayForm)
             }
 
             result.add(
-    MatchData(
-        item = item,
-        prediction = prediction,
-        odds = odds,
-        ownPrediction = ownPrediction
-    )
-)
+                MatchData(
+                    item = item,
+                    prediction = prediction,
+                    odds = odds,
+                    ownPrediction = ownPrediction
+                )
+            )
+        }
 
         return result
     }
@@ -300,53 +305,53 @@ ownPrediction = calculateOwnPrediction(homeForm, awayForm)
 
     private fun parsePrediction(json: JSONObject?): PredictionData? {
 
-    val response = json?.optJSONArray("response")
-        ?: return null
+        val response = json?.optJSONArray("response")
+            ?: return null
 
-    if (response.length() == 0) return null
+        if (response.length() == 0) return null
 
-    val first = response.optJSONObject(0) ?: return null
+        val first = response.optJSONObject(0) ?: return null
 
-    val predictions = first.optJSONObject("predictions")
-        ?: return null
+        val predictions = first.optJSONObject("predictions")
+            ?: return null
 
-    val percent = predictions.optJSONObject("percent")
-        ?: return null
+        val percent = predictions.optJSONObject("percent")
+            ?: return null
 
-    val comparison = first.optJSONObject("comparison")
-    val teams = first.optJSONObject("teams")
+        val comparison = first.optJSONObject("comparison")
+        val teams = first.optJSONObject("teams")
 
-    val homeLast5 = teams
-        ?.optJSONObject("home")
-        ?.optJSONObject("last_5")
-        ?.optString("form", "Veri yok")
-        ?: "Veri yok"
+        val homeLast5 = teams
+            ?.optJSONObject("home")
+            ?.optJSONObject("last_5")
+            ?.optString("form", "Veri yok")
+            ?: "Veri yok"
 
-    val awayLast5 = teams
-        ?.optJSONObject("away")
-        ?.optJSONObject("last_5")
-        ?.optString("form", "Veri yok")
-        ?: "Veri yok"
+        val awayLast5 = teams
+            ?.optJSONObject("away")
+            ?.optJSONObject("last_5")
+            ?.optString("form", "Veri yok")
+            ?: "Veri yok"
 
-    val comparisonText = listOf(
-        comparisonLine(comparison, "form", "Form"),
-        comparisonLine(comparison, "att", "Hücum"),
-        comparisonLine(comparison, "def", "Savunma"),
-        comparisonLine(comparison, "poisson_distribution", "Poisson"),
-        comparisonLine(comparison, "h2h", "İkili rekabet"),
-        comparisonLine(comparison, "goals", "Goller"),
-        comparisonLine(comparison, "total", "Genel karşılaştırma")
-    ).joinToString("\n")
+        val comparisonText = listOf(
+            comparisonLine(comparison, "form", "Form"),
+            comparisonLine(comparison, "att", "Hücum"),
+            comparisonLine(comparison, "def", "Savunma"),
+            comparisonLine(comparison, "poisson_distribution", "Poisson"),
+            comparisonLine(comparison, "h2h", "İkili rekabet"),
+            comparisonLine(comparison, "goals", "Goller"),
+            comparisonLine(comparison, "total", "Genel karşılaştırma")
+        ).joinToString("\n")
 
-    return PredictionData(
-        home = parsePercent(percent.optString("home", "")),
-        draw = parsePercent(percent.optString("draw", "")),
-        away = parsePercent(percent.optString("away", "")),
-        advice = predictions.optString("advice", ""),
-        comparison = comparisonText,
-        homeLast5 = homeLast5,
-        awayLast5 = awayLast5
-    )
+        return PredictionData(
+            home = parsePercent(percent.optString("home", "")),
+            draw = parsePercent(percent.optString("draw", "")),
+            away = parsePercent(percent.optString("away", "")),
+            advice = predictions.optString("advice", ""),
+            comparison = comparisonText,
+            homeLast5 = homeLast5,
+            awayLast5 = awayLast5
+        )
     }
 
     private fun parseOdds(
@@ -516,187 +521,184 @@ ownPrediction = calculateOwnPrediction(homeForm, awayForm)
         return output.toString()
     }
 
-private fun fetchTeamForm(teamId: Int): TeamForm? {
+    private fun fetchTeamForm(teamId: Int): TeamForm? {
 
-    val url =
-        "https://v3.football.api-sports.io/fixtures" +
-        "?team=$teamId&last=5&timezone=Europe/Istanbul"
+        val url =
+            "https://v3.football.api-sports.io/fixtures" +
+            "?team=$teamId&last=5&timezone=Europe/Istanbul"
 
-    val json = apiRequest(url) ?: return null
-    val matches = json.optJSONArray("response") ?: return null
+        val json = apiRequest(url) ?: return null
+        val matches = json.optJSONArray("response") ?: return null
 
-    var played = 0
-    var scored = 0
-    var conceded = 0
-    val form = StringBuilder()
+        var played = 0
+        var scored = 0
+        var conceded = 0
+        val form = StringBuilder()
 
-    for (i in 0 until matches.length()) {
+        for (i in 0 until matches.length()) {
 
-        val item = matches.optJSONObject(i) ?: continue
-        val fixture = item.optJSONObject("fixture") ?: continue
+            val item = matches.optJSONObject(i) ?: continue
+            val fixture = item.optJSONObject("fixture") ?: continue
 
-        val status = fixture.optJSONObject("status")
-            ?.optString("short", "") ?: ""
+            val status = fixture.optJSONObject("status")
+                ?.optString("short", "") ?: ""
 
-        if (status !in listOf("FT", "AET", "PEN")) continue
+            if (status !in listOf("FT", "AET", "PEN")) continue
 
-        val teams = item.optJSONObject("teams") ?: continue
-        val goals = item.optJSONObject("goals") ?: continue
+            val teams = item.optJSONObject("teams") ?: continue
+            val goals = item.optJSONObject("goals") ?: continue
 
-        val home = teams.optJSONObject("home") ?: continue
-        val away = teams.optJSONObject("away") ?: continue
+            val home = teams.optJSONObject("home") ?: continue
+            val away = teams.optJSONObject("away") ?: continue
 
-        val homeId = home.optInt("id", 0)
-        val awayId = away.optInt("id", 0)
+            val homeId = home.optInt("id", 0)
+            val awayId = away.optInt("id", 0)
 
-        val homeGoals = goals.optInt("home", -1)
-        val awayGoals = goals.optInt("away", -1)
+            val homeGoals = goals.optInt("home", -1)
+            val awayGoals = goals.optInt("away", -1)
 
-        if (homeGoals < 0 || awayGoals < 0) continue
+            if (homeGoals < 0 || awayGoals < 0) continue
 
-        val isHome = homeId == teamId
-        val isAway = awayId == teamId
+            val isHome = homeId == teamId
+            val isAway = awayId == teamId
 
-        if (!isHome && !isAway) continue
+            if (!isHome && !isAway) continue
 
-        val teamGoals = if (isHome) homeGoals else awayGoals
-        val opponentGoals = if (isHome) awayGoals else homeGoals
+            val teamGoals = if (isHome) homeGoals else awayGoals
+            val opponentGoals = if (isHome) awayGoals else homeGoals
 
-        scored += teamGoals
-        conceded += opponentGoals
-        played++
+            scored += teamGoals
+            conceded += opponentGoals
+            played++
 
-        val result = when {
-            teamGoals > opponentGoals -> "G"
-            teamGoals == opponentGoals -> "B"
-            else -> "M"
+            val result = when {
+                teamGoals > opponentGoals -> "G"
+                teamGoals == opponentGoals -> "B"
+                else -> "M"
+            }
+
+            form.append(result)
         }
 
-        form.append(result)
+        if (played == 0) return null
+
+        return TeamForm(
+            played = played,
+            goalsFor = scored.toDouble() / played,
+            goalsAgainst = conceded.toDouble() / played,
+            form = form.toString()
+        )
     }
 
-    if (played == 0) return null
+    private fun factorial(number: Int): Double {
+        var result = 1.0
 
-    return TeamForm(
-        played = played,
-        goalsFor = scored.toDouble() / played,
-        goalsAgainst = conceded.toDouble() / played,
-        form = form.toString()
-    )
-}
+        for (i in 1..number) {
+            result *= i
+        }
 
-private fun factorial(number: Int): Double {
-    var result = 1.0
-
-    for (i in 1..number) {
-        result *= i
+        return result
     }
 
-    return result
-}
-
-private fun poisson(lambda: Double, goals: Int): Double {
-    return exp(-lambda) *
-        lambda.pow(goals.toDouble()) /
-        factorial(goals)
-}
-
-private fun calculateOwnPrediction(
-    home: TeamForm?,
-    away: TeamForm?
-): String {
-
-    if (home == null || away == null) {
-        return "KAZANACAĞIZ MODELİ\nSon maç verisi yetersiz."
+    private fun poisson(lambda: Double, goals: Int): Double {
+        return exp(-lambda) *
+            lambda.pow(goals.toDouble()) /
+            factorial(goals)
     }
 
-    if (home.played < 3 || away.played < 3) {
-        return "KAZANACAĞIZ MODELİ\nYeterli geçmiş maç bulunamadı."
-    }
+    private fun calculateOwnPrediction(
+        home: TeamForm?,
+        away: TeamForm?
+    ): String {
 
-    // Beklenen gol değerleri:
-    // Takımın gol ortalaması ile rakibin yediği gol ortalamasının ortalaması.
+        if (home == null || away == null) {
+            return "KAZANACAĞIZ MODELİ\nSon maç verisi yetersiz."
+        }
 
-    val homeExpected = (
-        home.goalsFor + away.goalsAgainst
-    ) / 2.0
+        if (home.played < 3 || away.played < 3) {
+            return "KAZANACAĞIZ MODELİ\nYeterli geçmiş maç bulunamadı."
+        }
 
-    val awayExpected = (
-        away.goalsFor + home.goalsAgainst
-    ) / 2.0
+        val homeExpected = (
+            home.goalsFor + away.goalsAgainst
+        ) / 2.0
 
-    var homeWin = 0.0
-    var draw = 0.0
-    var awayWin = 0.0
+        val awayExpected = (
+            away.goalsFor + home.goalsAgainst
+        ) / 2.0
 
-    for (h in 0..8) {
-        for (a in 0..8) {
+        var homeWin = 0.0
+        var draw = 0.0
+        var awayWin = 0.0
 
-            val probability =
-                poisson(homeExpected, h) *
-                poisson(awayExpected, a)
+        for (h in 0..8) {
+            for (a in 0..8) {
 
-            when {
-                h > a -> homeWin += probability
-                h == a -> draw += probability
-                else -> awayWin += probability
+                val probability =
+                    poisson(homeExpected, h) *
+                    poisson(awayExpected, a)
+
+                when {
+                    h > a -> homeWin += probability
+                    h == a -> draw += probability
+                    else -> awayWin += probability
+                }
             }
         }
+
+        val total = homeWin + draw + awayWin
+
+        if (total <= 0.0) {
+            return "KAZANACAĞIZ MODELİ\nHesaplama yapılamadı."
+        }
+
+        val homePercent = homeWin / total * 100
+        val drawPercent = draw / total * 100
+        val awayPercent = awayWin / total * 100
+
+        return buildString {
+
+            append("KAZANACAĞIZ - KENDİ TAHMİNİMİZ\n")
+
+            append(
+                "Ev sahibi: ${
+                    String.format(Locale.US, "%.1f", homePercent)
+                }%\n"
+            )
+
+            append(
+                "Beraberlik: ${
+                    String.format(Locale.US, "%.1f", drawPercent)
+                }%\n"
+            )
+
+            append(
+                "Deplasman: ${
+                    String.format(Locale.US, "%.1f", awayPercent)
+                }%\n\n"
+            )
+
+            append("BEKLENEN GOLLER\n")
+
+            append(
+                "Ev sahibi: ${
+                    String.format(Locale.US, "%.2f", homeExpected)
+                }\n"
+            )
+
+            append(
+                "Deplasman: ${
+                    String.format(Locale.US, "%.2f", awayExpected)
+                }\n\n"
+            )
+
+            append("SON MAÇ FORMU\n")
+            append("Ev sahibi: ${home.form} (${home.played} maç)\n")
+            append("Deplasman: ${away.form} (${away.played} maç)\n")
+
+            append("\nModel: Son maçların gol ortalamaları + Poisson")
+        }
     }
-
-    val total = homeWin + draw + awayWin
-
-    if (total <= 0.0) {
-        return "KAZANACAĞIZ MODELİ\nHesaplama yapılamadı."
-    }
-
-    val homePercent = homeWin / total * 100
-    val drawPercent = draw / total * 100
-    val awayPercent = awayWin / total * 100
-
-    return buildString {
-
-        append("KAZANACAĞIZ - KENDİ TAHMİNİMİZ\n")
-
-        append(
-            "Ev sahibi: ${
-                String.format(Locale.US, "%.1f", homePercent)
-            }%\n"
-        )
-
-        append(
-            "Beraberlik: ${
-                String.format(Locale.US, "%.1f", drawPercent)
-            }%\n"
-        )
-
-        append(
-            "Deplasman: ${
-                String.format(Locale.US, "%.1f", awayPercent)
-            }%\n\n"
-        )
-
-        append("BEKLENEN GOLLER\n")
-
-        append(
-            "Ev sahibi: ${
-                String.format(Locale.US, "%.2f", homeExpected)
-            }\n"
-        )
-
-        append(
-            "Deplasman: ${
-                String.format(Locale.US, "%.2f", awayExpected)
-            }\n\n"
-        )
-
-        append("SON MAÇ FORMU\n")
-        append("Ev sahibi: ${home.form} (${home.played} maç)\n")
-        append("Deplasman: ${away.form} (${away.played} maç)\n")
-
-        append("\nModel: Son maçların gol ortalamaları + Poisson")
-    }
-}
 
     private fun render(matches: List<MatchData>, date: String) {
 
@@ -755,21 +757,21 @@ private fun calculateOwnPrediction(
             }
 
             val predictionText = match.prediction?.let { p ->
-    buildString {
-        append("TAHMİN OLASILIKLARI\n")
-        append("Ev sahibi: ${p.home ?: "—"}%\n")
-        append("Beraberlik: ${p.draw ?: "—"}%\n")
-        append("Deplasman: ${p.away ?: "—"}%\n")
-        append("API önerisi: ${p.advice}\n\n")
+                buildString {
+                    append("TAHMİN OLASILIKLARI\n")
+                    append("Ev sahibi: ${p.home ?: "—"}%\n")
+                    append("Beraberlik: ${p.draw ?: "—"}%\n")
+                    append("Deplasman: ${p.away ?: "—"}%\n")
+                    append("API önerisi: ${p.advice}\n\n")
 
-        append("SON 5 MAÇ FORMU\n")
-        append("Ev sahibi: ${p.homeLast5}\n")
-        append("Deplasman: ${p.awayLast5}\n\n")
+                    append("SON 5 MAÇ FORMU\n")
+                    append("Ev sahibi: ${p.homeLast5}\n")
+                    append("Deplasman: ${p.awayLast5}\n\n")
 
-        append("TAKIM KARŞILAŞTIRMASI\n")
-        append(p.comparison)
-    }
-} ?: "Tahmin verisi bulunamadı."
+                    append("TAKIM KARŞILAŞTIRMASI\n")
+                    append(p.comparison)
+                }
+            } ?: "Tahmin verisi bulunamadı."
 
             val oddsText = match.odds?.let {
                 "MAÇ ÖNCESİ ORANLAR\n" +
@@ -778,6 +780,7 @@ private fun calculateOwnPrediction(
                 "X: ${it.draw ?: "—"}   " +
                 "2: ${it.away ?: "—"}"
             } ?: "MAÇ ÖNCESİ ORANLAR\nBu maç için oran bulunamadı."
+
             val ownPredictionText = match.ownPrediction
 
             val valueText = calculateValue(
@@ -795,9 +798,7 @@ private fun calculateOwnPrediction(
                     "$away\n\n" +
                     "-------------------------\n" +
                     "$predictionText\n\n" +
-                    "$predictionText\n\n" +
-                    "${match.ownPrediction}\n\n" +
-                    "$oddsText\n\n" +
+                    "$ownPredictionText\n\n" +
                     "$oddsText\n\n" +
                     "-------------------------\n" +
                     valueText
