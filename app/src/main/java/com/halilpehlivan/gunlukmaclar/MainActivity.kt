@@ -442,7 +442,7 @@ class MainActivity : AppCompatActivity() {
             )
 
             if (edge > 0 && expectedReturn > 0) {
-                output.append("DEĞER ADAYI: $${labels[i]}\n")
+                output.append("DEĞER ADAYI: ${labels[i]}\n")
                 hasValue = true
             }
         }
@@ -451,7 +451,7 @@ class MainActivity : AppCompatActivity() {
             output.append("Pozitif değer adayı bulunamadı.")
         }
 
-        return output.toString().replace("$1", "1").replace("$X", "X").replace("$2", "2")
+        return output.toString()
     }
 
     private fun render(matches: List<MatchData>, date: String) {
