@@ -35,12 +35,28 @@ class MainActivity : AppCompatActivity() {
     private lateinit var refreshButton: Button
     private lateinit var standingsButton: Button
 
+    private fun comparisonLine(
+    comparison: JSONObject?,
+    key: String,
+    title: String
+): String {
+    val item = comparison?.optJSONObject(key)
+        ?: return "$title: Veri yok"
+
+    val home = item.optString("home", "—")
+    val away = item.optString("away", "—")
+
+    return "$title: Ev sahibi $home • Deplasman $away"
+}
     private data class PredictionData(
-        val home: Double?,
-        val draw: Double?,
-        val away: Double?,
-        val advice: String
-    )
+    val home: Double?,
+    val draw: Double?,
+    val away: Double?,
+    val advice: String,
+    val comparison: String,
+    val homeLast5: String,
+    val awayLast5: String
+)
 
     private data class OddsData(
         val bookmaker: String,
@@ -266,25 +282,53 @@ class MainActivity : AppCompatActivity() {
 
     private fun parsePrediction(json: JSONObject?): PredictionData? {
 
-        val response = json?.optJSONArray("response")
-            ?: return null
+    val response = json?.optJSONArray("response")
+        ?: return null
 
-        if (response.length() == 0) return null
+    if (response.length() == 0) return null
 
-        val first = response.optJSONObject(0) ?: return null
+    val first = response.optJSONObject(0) ?: return null
 
-        val predictions = first.optJSONObject("predictions")
-            ?: return null
+    val predictions = first.optJSONObject("predictions")
+        ?: return null
 
-        val percent = predictions.optJSONObject("percent")
-            ?: return null
+    val percent = predictions.optJSONObject("percent")
+        ?: return null
 
-        return PredictionData(
-            home = parsePercent(percent.optString("home", "")),
-            draw = parsePercent(percent.optString("draw", "")),
-            away = parsePercent(percent.optString("away", "")),
-            advice = predictions.optString("advice", "")
-        )
+    val comparison = first.optJSONObject("comparison")
+    val teams = first.optJSONObject("teams")
+
+    val homeLast5 = teams
+        ?.optJSONObject("home")
+        ?.optJSONObject("last_5")
+        ?.optString("form", "Veri yok")
+        ?: "Veri yok"
+
+    val awayLast5 = teams
+        ?.optJSONObject("away")
+        ?.optJSONObject("last_5")
+        ?.optString("form", "Veri yok")
+        ?: "Veri yok"
+
+    val comparisonText = listOf(
+        comparisonLine(comparison, "form", "Form"),
+        comparisonLine(comparison, "att", "Hücum"),
+        comparisonLine(comparison, "def", "Savunma"),
+        comparisonLine(comparison, "poisson_distribution", "Poisson"),
+        comparisonLine(comparison, "h2h", "İkili rekabet"),
+        comparisonLine(comparison, "goals", "Goller"),
+        comparisonLine(comparison, "total", "Genel karşılaştırma")
+    ).joinToString("\n")
+
+    return PredictionData(
+        home = parsePercent(percent.optString("home", "")),
+        draw = parsePercent(percent.optString("draw", "")),
+        away = parsePercent(percent.optString("away", "")),
+        advice = predictions.optString("advice", ""),
+        comparison = comparisonText,
+        homeLast5 = homeLast5,
+        awayLast5 = awayLast5
+    )
     }
 
     private fun parseOdds(
@@ -510,17 +554,22 @@ class MainActivity : AppCompatActivity() {
                 "vs"
             }
 
-            val predictionText = match.prediction?.let {
-                "TAHMİN OLASILIKLARI\n" +
-                "Ev sahibi: ${it.home?.let { v -> "${round1(v)}%" } ?: "—"}\n" +
-                "Beraberlik: ${it.draw?.let { v -> "${round1(v)}%" } ?: "—"}\n" +
-                "Deplasman: ${it.away?.let { v -> "${round1(v)}%" } ?: "—"}\n" +
-                if (it.advice.isNotBlank() && it.advice != "null") {
-                    "API önerisi: ${it.advice}"
-                } else {
-                    ""
-                }
-            } ?: "TAHMİN: Veri bulunamadı veya analiz sırası gelmedi."
+            val predictionText = match.prediction?.let { p ->
+    buildString {
+        append("TAHMİN OLASILIKLARI\n")
+        append("Ev sahibi: ${p.home ?: "—"}%\n")
+        append("Beraberlik: ${p.draw ?: "—"}%\n")
+        append("Deplasman: ${p.away ?: "—"}%\n")
+        append("API önerisi: ${p.advice}\n\n")
+
+        append("SON 5 MAÇ FORMU\n")
+        append("Ev sahibi: ${p.homeLast5}\n")
+        append("Deplasman: ${p.awayLast5}\n\n")
+
+        append("TAKIM KARŞILAŞTIRMASI\n")
+        append(p.comparison)
+    }
+} ?: "Tahmin verisi bulunamadı."
 
             val oddsText = match.odds?.let {
                 "MAÇ ÖNCESİ ORANLAR\n" +
