@@ -1,8 +1,9 @@
-
 package com.halilpehlivan.gunlukmaclar
 
 import android.os.Bundle
 import android.view.View
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import kotlinx.coroutines.*
@@ -16,7 +17,6 @@ import java.util.TimeZone
 
 class MainActivity : AppCompatActivity() {
 
-    // Yeni API anahtarını buraya kendin yapıştır.
     private val API_KEY = "f8eb96256075b3f64ec0bdc4a46d755b"
 
     private val client = OkHttpClient()
@@ -27,15 +27,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var refreshButton: Button
     private lateinit var standingsButton: Button
-
-    private data class LeagueOption(
-        val id: Int,
-        val season: Int,
-        val title: String
-    )
-
-    private val availableLeagues =
-        linkedMapOf<Int, LeagueOption>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,7 +43,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         standingsButton.setOnClickListener {
-            showLeaguePicker()
+            openTffStandings()
         }
 
         loadMatches()
@@ -108,8 +99,7 @@ class MainActivity : AppCompatActivity() {
 
         if (API_KEY == "YENI_API_ANAHTARINI_BURAYA_YAPISTIR" ||
             API_KEY.isBlank()) {
-            statusText.text =
-                "Önce yeni API anahtarını ekle."
+            statusText.text = "API anahtarını ekle."
             return
         }
 
@@ -164,7 +154,6 @@ class MainActivity : AppCompatActivity() {
     private fun render(json: String, date: String) {
 
         container.removeAllViews()
-        availableLeagues.clear()
 
         val root = JSONObject(json)
 
@@ -201,18 +190,6 @@ class MainActivity : AppCompatActivity() {
 
             if (!isTargetCompetition(league, home, away)) {
                 continue
-            }
-
-            val leagueId = league.optInt("id", 0)
-            val season = league.optInt("season", 0)
-
-            if (leagueId > 0 && season > 0) {
-                availableLeagues[leagueId] = LeagueOption(
-                    leagueId,
-                    season,
-                    "${league.optString("country")} • " +
-                        league.optString("name")
-                )
             }
 
             val fixture = item.optJSONObject("fixture")
@@ -302,176 +279,33 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showLeaguePicker() {
+    private fun openTffStandings() {
 
-        val leagues = availableLeagues.values.toList()
+        val webView = WebView(this)
 
-        if (leagues.isEmpty()) {
-            statusText.text =
-                "Önce maç listesini yenile. Bugün hedef liglerde maç yoksa lig seçimi oluşmayabilir."
-            return
+        webView.settings.javaScriptEnabled = true
+        webView.settings.domStorageEnabled = true
+
+        webView.webViewClient = WebViewClient()
+
+        webView.loadUrl("https://www.tff.org/?pageID=86")
+
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("TFF - Puan Durumları")
+            .setView(webView)
+            .setPositiveButton("Kapat", null)
+            .create()
+
+        dialog.setOnDismissListener {
+            webView.stopLoading()
+            webView.destroy()
         }
 
-        val names = leagues.map { it.title }.toTypedArray()
-
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Puan durumunu görmek istediğin lig")
-            .setItems(names) { _, which ->
-                loadStandings(leagues[which])
-            }
-            .setNegativeButton("Kapat", null)
-            .show()
-    }
-
-    private fun loadStandings(league: LeagueOption) {
-
-        statusText.text =
-            "${league.title} puan durumu getiriliyor..."
-
-        progress.visibility = View.VISIBLE
-        standingsButton.isEnabled = false
-        refreshButton.isEnabled = false
-
-        scope.launch {
-            try {
-                val result = withContext(Dispatchers.IO) {
-
-                    val url =
-                        "https://v3.football.api-sports.io/standings" +
-                        "?league=${league.id}&season=${league.season}"
-
-                    val request = Request.Builder()
-                        .url(url)
-                        .addHeader("x-apisports-key", API_KEY)
-                        .build()
-
-                    client.newCall(request).execute().use { response ->
-
-                        val body = response.body?.string()
-                            ?: error("Sunucudan boş cevap geldi.")
-
-                        if (!response.isSuccessful) {
-                            error("HTTP ${response.code}: $body")
-                        }
-
-                        body
-                    }
-                }
-
-                renderStandings(result, league)
-
-            } catch (e: Exception) {
-                statusText.text =
-                    "Puan durumu alınamadı: ${e.message}"
-            } finally {
-                progress.visibility = View.GONE
-                standingsButton.isEnabled = true
-                refreshButton.isEnabled = true
-            }
-        }
-    }
-
-    private fun renderStandings(
-        json: String,
-        selectedLeague: LeagueOption
-    ) {
-
-        container.removeAllViews()
-
-        val root = JSONObject(json)
-
-        val errors = root.optJSONObject("errors")
-        if (errors != null && errors.length() > 0) {
-            statusText.text = "API hatası: $errors"
-            return
-        }
-
-        val response = root.optJSONArray("response")
-
-        if (response == null || response.length() == 0) {
-            statusText.text =
-                "Bu lig için puan durumu verisi bulunamadı."
-            return
-        }
-
-        val leagueData = response.optJSONObject(0)
-            ?.optJSONObject("league")
-
-        val groups = leagueData?.optJSONArray("standings")
-
-        if (groups == null || groups.length() == 0) {
-            statusText.text =
-                "Bu organizasyonda puan tablosu bulunmuyor."
-            return
-        }
-
-        val heading = TextView(this).apply {
-            text = selectedLeague.title
-            textSize = 20f
-            setTextColor(android.graphics.Color.WHITE)
-            setPadding(12, 16, 12, 16)
-        }
-
-        container.addView(heading)
-
-        for (g in 0 until groups.length()) {
-
-            val table = groups.optJSONArray(g) ?: continue
-
-            for (i in 0 until table.length()) {
-
-                val item = table.optJSONObject(i) ?: continue
-
-                val rank = item.optInt("rank")
-
-                val team = item.optJSONObject("team")
-                    ?.optString("name", "Bilinmeyen takım")
-                    ?: "Bilinmeyen takım"
-
-                val points = item.optInt("points")
-
-                val all = item.optJSONObject("all")
-
-                val played = all?.optInt("played", 0) ?: 0
-                val wins = all?.optInt("win", 0) ?: 0
-                val draws = all?.optInt("draw", 0) ?: 0
-                val loses = all?.optInt("lose", 0) ?: 0
-
-                val goals = all?.optJSONObject("goals")
-
-                val goalsFor = goals?.optInt("for", 0) ?: 0
-                val goalsAgainst =
-                    goals?.optInt("against", 0) ?: 0
-
-                val goalDiff = item.optInt("goalsDiff")
-
-                val row = TextView(this).apply {
-                    text =
-                        "$rank. $team\n" +
-                        "Puan: $points | O: $played | G: $wins | " +
-                        "B: $draws | M: $loses\n" +
-                        "A: $goalsFor | Y: $goalsAgainst | AV: $goalDiff"
-
-                    textSize = 14f
-                    setTextColor(android.graphics.Color.WHITE)
-                    setPadding(16, 14, 16, 14)
-                    setBackgroundColor(
-                        android.graphics.Color.rgb(30, 42, 62)
-                    )
-                }
-
-                val params = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-
-                params.setMargins(0, 0, 0, 8)
-                container.addView(row, params)
-            }
-        }
-
-        statusText.text =
-            "${selectedLeague.title} • Puan durumu"
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.95).toInt(),
+            (resources.displayMetrics.heightPixels * 0.85).toInt()
+        )
     }
 
     override fun onDestroy() {
